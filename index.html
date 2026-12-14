@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rikon - Hỗ trợ đỗ xe thông minh HUST (MVP Phase 2)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <style>
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background-color: #f3f4f6; }
+    .tab-active { color: #b91c1c; border-bottom: 3px solid #b91c1c; font-weight: 700; }
+    .tab-inactive { color: #6b7280; border-bottom: 3px solid transparent; }
+    .pulse-warn { animation: pulseBorder 1.8s infinite; }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(249, 115, 22, 0); }
+    }
+  </style>
+</head>
+<body class="text-gray-800 pb-20">
+
+  <!-- Header -->
+  <header class="bg-red-800 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="bg-white text-red-800 w-9 h-9 rounded-lg flex items-center justify-center font-extrabold text-lg shadow shrink-0">
+          <i class="fa-solid fa-motorcycle"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">Rikon — Đỗ xe HUST</h1>
+          <p class="text-xs text-red-200">Cập nhật thời gian thực • MVP Phase 2</p>
+        </div>
+      </div>
+
+      <!-- Nút giả lập tình huống phục vụ demo / phỏng vấn -->
+      <div class="flex items-center gap-1.5">
+        <select id="scenarioSelect" onchange="applyScenario(this.value)"
+          class="bg-red-900 text-white text-xs rounded-lg px-2 py-1.5 border border-red-600 focus:outline-none max-w-[175px] sm:max-w-none">
+          <option value="normal">Chế độ: Giờ bình thường</option>
+          <option value="peak_warn">Demo: Cao điểm (D7-9 sắp đầy 89%)</option>
+          <option value="peak_full">Demo: Quá tải (D7-9 & D3-5 đầy)</option>
+        </select>
+        <button onclick="refreshData()" title="Làm mới dữ liệu"
+          class="bg-red-700 hover:bg-red-600 p-2 rounded-lg text-xs transition shrink-0">
+          <i id="refreshIcon" class="fa-solid fa-rotate-right"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-white text-gray-700 border-b border-gray-200">
+      <div class="max-w-3xl mx-auto grid grid-cols-4 text-center text-xs sm:text-sm">
+        <button id="tab-recommend" onclick="switchTab('recommend')" class="py-2.5 tab-active flex flex-col sm:flex-row items-center justify-center gap-1">
+          <i class="fa-solid fa-compass"></i><span>Gợi ý bãi</span>
+        </button>
+        <button id="tab-status" onclick="switchTab('status')" class="py-2.5 tab-inactive flex flex-col sm:flex-row items-center justify-center gap-1">
+          <i class="fa-solid fa-square-parking"></i><span>Tình trạng bãi</span>
+        </button>
+        <button id="tab-qr" onclick="switchTab('qr')" class="py-2.5 tab-inactive flex flex-col sm:flex-row items-center justify-center gap-1">
+          <i class="fa-solid fa-qrcode"></i><span>Vé xe QR</span>
+        </button>
+        <button id="tab-stats" onclick="switchTab('stats')" class="py-2.5 tab-inactive flex flex-col sm:flex-row items-center justify-center gap-1">
+          <i class="fa-solid fa-chart-column"></i><span>Thống kê giờ</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- ==================== TAB 1: GỢI Ý BÃI XE TỐI ƯU & CAM KẾT GIỜ VÀO LỚP ==================== -->
+    <section id="view-recommend" class="space-y-4">
+      <!-- Card chọn giảng đường & ca học HUST -->
+      <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-bold text-gray-800 text-sm sm:text-base flex items-center gap-2">
+            <i class="fa-solid fa-location-dot text-red-700"></i> Tìm bãi đỗ tối ưu theo ca học HUST
+          </h2>
+          <span id="lastUpdatedText" class="text-[11px] text-gray-400">Cập nhật: vừa xong</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-gray-600 mb-1">1. Tòa nhà / Giảng đường học:</label>
+            <select id="buildingSelect" onchange="updateRecommendation()"
+              class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium focus:ring-2 focus:ring-red-600 focus:outline-none">
+              <option value="D9">Nhà D9 / D7 (Trần Đại Nghĩa)</option>
+              <option value="D3">Nhà D3 / D5 (Khu trung tâm D)</option>
+              <option value="D4">Nhà D4 / D6 / D8</option>
+              <option value="C7">Nhà C7 (Tòa nhà Bách Khoa)</option>
+              <option value="C1">Nhà C1 / C2 (Cổng Parabol)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-600 mb-1">2. Chọn tiết / giờ vào học HUST:</label>
+            <select id="classSlotSelect" onchange="onSlotChange()"
+              class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium focus:ring-2 focus:ring-red-600 focus:outline-none">
+              <optgroup label="Ca sáng (06:45 – 11:50)">
+                <option value="06:45">Tiết 1 — 06:45 sáng</option>
+                <option value="08:25">Tiết 3 — 08:25 sáng</option>
+                <option value="09:20">Tiết 4 — 09:20 sáng</option>
+                <option value="10:15">Tiết 5 — 10:15 sáng</option>
+              </optgroup>
+              <optgroup label="Ca chiều (12:30 – 17:30)">
+                <option value="12:30">Tiết 7 — 12:30 trưa</option>
+                <option value="13:20">Tiết 8 — 13:20 chiều</option>
+                <option value="14:15">Tiết 9 — 14:15 chiều</option>
+                <option value="15:10">Tiết 10 — 15:10 chiều</option>
+                <option value="16:05">Tiết 11 — 16:05 chiều (Tan 17:30)</option>
+              </optgroup>
+              <option value="custom">Tùy chỉnh giờ khác...</option>
+            </select>
+            <input type="time" id="customClassTime" value="06:45" onchange="updateRecommendation()"
+              class="hidden mt-2 w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-medium" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Banner cảnh báo sắp đầy 85-90% (Task 11, 12 - thu gọn 1-2 dòng trên mobile) -->
+      <div id="nearFullAlert" class="hidden bg-orange-50 border-l-4 border-orange-500 rounded-xl p-3 shadow-sm pulse-warn">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs sm:text-sm text-orange-900">
+            <span class="font-bold"><i class="fa-solid fa-triangle-exclamation text-orange-600"></i> Cảnh báo sắp đầy:</span>
+            <span id="nearFullText">Nhà xe D7-9 đã đạt 89%.</span>
+          </div>
+          <button id="switchBackupBtn" onclick="switchToBackupLot()"
+            class="bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg whitespace-nowrap shadow-sm transition">
+            Chuyển bãi ngay
+          </button>
+        </div>
+      </div>
+
+      <!-- Thẻ kết quả 1 bãi xe tối ưu duy nhất -->
+      <div id="recommendedCard" class="bg-white rounded-xl shadow-md border-2 border-emerald-500 overflow-hidden">
+        <div class="bg-emerald-600 text-white px-4 py-2 flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-check"></i> Bãi xe tối ưu nhất cho bạn
+          </span>
+          <span id="recBadge" class="bg-white text-emerald-700 text-xs font-extrabold px-2.5 py-0.5 rounded-full">
+            TRỐNG • Còn 340 chỗ
+          </span>
+        </div>
+
+        <div class="p-4 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 id="recLotName" class="text-xl font-extrabold text-gray-900">Nhà xe D7 - D9</h3>
+              <p id="recLotGate" class="text-xs text-gray-500 mt-0.5">
+                <i class="fa-solid fa-door-open text-gray-400"></i> Lối vào: Cổng Trần Đại Nghĩa (Đối diện KTX)
+              </p>
+            </div>
+            <div class="text-left sm:text-right">
+              <div class="text-xs text-gray-500">Sức chứa hiện tại</div>
+              <div id="recLotCount" class="text-lg font-bold text-emerald-700">460 / 800 xe (58%)</div>
+            </div>
+          </div>
+
+          <!-- Thanh tiến trình trực quan -->
+          <div class="w-full bg-gray-200 rounded-full h-2.5">
+            <div id="recProgressBar" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300" style="width: 58%"></div>
+          </div>
+
+          <!-- Thẻ Cam kết giờ dự kiến đến lớp (Task 9, 10) -->
+          <div id="arrivalBox" class="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-bold text-gray-700">
+                <i class="fa-solid fa-clock text-emerald-600"></i> Dự kiến có mặt tại lớp <span id="targetBuildingLabel">D9</span>:
+              </span>
+              <span id="onTimeStatusBadge" class="bg-emerald-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                KỊP GIỜ VÀO LỚP
+              </span>
+            </div>
+            <div class="flex items-baseline justify-between">
+              <div id="estimatedArrivalTime" class="text-2xl font-extrabold text-emerald-800">06:38</div>
+              <div id="timeBreakdownText" class="text-xs text-gray-600 text-right">
+                Gửi xe: <b>3 phút</b> + Đi bộ (110m): <b>2 phút</b>
+              </div>
+            </div>
+            <p id="reassuranceMsg" class="text-xs text-emerald-700 mt-1.5 font-medium">
+              Bạn hoàn toàn yên tâm di chuyển thẳng tới bãi này, không cần chạy lòng vòng!
+            </p>
+          </div>
+
+          <!-- Hướng dẫn lộ trình đi bộ (Task 7, 8) -->
+          <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
+            <div class="text-xs font-bold text-gray-700 mb-1 flex items-center gap-1.5">
+              <i class="fa-solid fa-person-walking text-red-700"></i> Lộ trình đi bộ ngắn nhất đến giảng đường:
+            </div>
+            <p id="walkingRouteText" class="text-xs text-gray-600 leading-relaxed">
+              Từ cửa ra nhà xe D7-9 đi thẳng hành lang nối vào sảnh chính D9 hoặc rẽ trái sang D7 (110m, ~2 phút).
+            </p>
+          </div>
+
+          <!-- Nút hành động nhanh -->
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button onclick="switchTab('qr')"
+              class="bg-red-700 hover:bg-red-800 text-white font-bold text-xs sm:text-sm py-2.5 px-3 rounded-lg flex items-center justify-center gap-2 shadow-sm transition">
+              <i class="fa-solid fa-qrcode"></i> Mở vé QR check-in
+            </button>
+            <button onclick="switchTab('status')"
+              class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs sm:text-sm py-2.5 px-3 rounded-lg flex items-center justify-center gap-2 transition">
+              <i class="fa-solid fa-list"></i> Xem tất cả 5 bãi xe
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: DANH SÁCH TÌNH TRẠNG TẤT CẢ BÃI XE ==================== -->
+    <section id="view-status" class="hidden space-y-3">
+      <div class="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-gray-800 text-sm sm:text-base">Tình trạng 5 bãi xe ĐHBK Hà Nội</h2>
+          <p class="text-xs text-gray-500">Tổng sức chứa hệ thống: <b>3.300 xe</b> • Chạm vào bãi để chọn</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Trống &lt;70%</span>
+          <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800">Đông 70-84%</span>
+          <span class="px-2 py-0.5 rounded bg-orange-100 text-orange-800">Sắp đầy 85-94%</span>
+          <span class="px-2 py-0.5 rounded bg-red-100 text-red-800">Đầy &ge;95%</span>
+        </div>
+      </div>
+
+      <div id="parkingListContainer" class="space-y-2.5"></div>
+    </section>
+
+    <!-- ==================== TAB 3: VÉ XE ĐIỆN TỬ QR CODE & CHECK-IN ==================== -->
+    <section id="view-qr" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 text-center space-y-4">
+        <div class="flex items-center justify-between border-b pb-3">
+          <span class="text-xs font-bold text-gray-500 uppercase">Thẻ gửi xe điện tử HUST</span>
+          <span id="ticketStatusBadge" class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
+            HỢP LỆ • SẴN SÀNG QUÉT
+          </span>
+        </div>
+
+        <div class="bg-gray-50 rounded-xl p-4 inline-block border-2 border-dashed border-gray-300">
+          <svg id="qrSvg" class="w-44 h-44 mx-auto text-gray-900" viewBox="0 0 100 100" fill="currentColor">
+            <rect x="10" y="10" width="25" height="25" fill="none" stroke="currentColor" stroke-width="5"/>
+            <rect x="17" y="17" width="11" height="11"/>
+            <rect x="65" y="10" width="25" height="25" fill="none" stroke="currentColor" stroke-width="5"/>
+            <rect x="72" y="17" width="11" height="11"/>
+            <rect x="10" y="65" width="25" height="25" fill="none" stroke="currentColor" stroke-width="5"/>
+            <rect x="17" y="72" width="11" height="11"/>
+            <rect x="42" y="12" width="6" height="6"/><rect x="52" y="18" width="6" height="12"/>
+            <rect x="42" y="32" width="14" height="6"/><rect x="12" y="44" width="12" height="6"/>
+            <rect x="30" y="42" width="8" height="14"/><rect x="46" y="46" width="12" height="12"/>
+            <rect x="66" y="44" width="10" height="6"/><rect x="82" y="44" width="8" height="14"/>
+            <rect x="44" y="66" width="6" height="12"/><rect x="56" y="64" width="14" height="6"/>
+            <rect x="64" y="76" width="10" height="14"/><rect x="80" y="72" width="10" height="8"/>
+            <rect x="44" y="84" width="14" height="6"/><rect x="80" y="84" width="10" height="6"/>
+          </svg>
+          <p id="qrTokenText" class="text-[11px] font-mono text-gray-500 mt-2">HUST-20235800-RIKON-8921</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-left bg-gray-50 p-3 rounded-lg text-xs">
+          <div><span class="text-gray-400">Sinh viên:</span> <b class="text-gray-800">Vũ Quang Nhật</b></div>
+          <div><span class="text-gray-400">MSSV:</span> <b class="text-gray-800">20235800</b></div>
+          <div><span class="text-gray-400">Biển số xe:</span> <b class="text-gray-800">29-D2 689.12</b></div>
+          <div><span class="text-gray-400">Loại vé:</span> <b class="text-emerald-700">Vé tháng sinh viên</b></div>
+        </div>
+
+        <!-- Nút mô phỏng quét qua cổng có khóa chống quét trùng 5s (Task 5) -->
+        <div class="space-y-2">
+          <button id="scanQrBtn" onclick="simulateGateCheckIn()"
+            class="w-full bg-red-700 hover:bg-red-800 disabled:bg-gray-400 text-white font-bold py-3 px-4 rounded-xl text-sm shadow transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-expand"></i> Mô phỏng quét mã qua cổng bãi xe
+          </button>
+          <p id="scanFeedbackMsg" class="text-xs text-gray-500">
+            Đưa mã QR trước máy quét tại cổng để mở barrier tự động trong 0.5 giây.
+          </p>
+        </div>
+      </div>
+
+      <!-- Lịch sử check-in (Task 5) -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <h3 class="font-bold text-gray-800 text-sm mb-2.5 flex items-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left text-red-700"></i> Lịch sử quét vé gần đây
+        </h3>
+        <ul id="checkinHistoryList" class="divide-y divide-gray-100 text-xs space-y-2">
+          <li class="pt-1 flex justify-between items-center">
+            <span><b class="text-gray-800">Nhà xe D3 - D5</b> • Cổng Trần Đại Nghĩa</span>
+            <span class="text-emerald-700 font-semibold">Đã check-in • 06:35 hôm qua</span>
+          </li>
+          <li class="pt-2 flex justify-between items-center">
+            <span><b class="text-gray-800">Nhà xe D7 - D9</b> • Cổng Trần Đại Nghĩa</span>
+            <span class="text-emerald-700 font-semibold">Đã check-in • 12:20 thứ 6</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: BIỂU ĐỒ XU HƯỚNG ĐÔNG ĐÚC THEO TIẾT HỌC ==================== -->
+    <section id="view-stats" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="font-bold text-gray-800 text-sm sm:text-base">Xu hướng đông đúc theo khung tiết HUST</h2>
+            <p class="text-xs text-gray-500">Cột đỏ là giờ cao điểm vào ca (06:45, 12:30) & tan tầm (17:30)</p>
+          </div>
+          <div class="flex gap-2">
+            <select id="statsLotSelect" onchange="renderChart()"
+              class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+              <option value="D35">Nhà xe D3 - D5 (1000 xe)</option>
+              <option value="D79">Nhà xe D7 - D9 (800 xe)</option>
+              <option value="D46">Nhà xe D4 - D6 (700 xe)</option>
+              <option value="C7">Nhà xe C7 (600 xe)</option>
+              <option value="PARABOL">Cổng Parabol (200 xe)</option>
+            </select>
+            <select id="statsDaySelect" onchange="renderChart()"
+              class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+              <option value="weekday">Thứ 2 – Thứ 6</option>
+              <option value="saturday">Thứ 7</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="h-64 w-full">
+          <canvas id="crowdChart"></canvas>
+        </div>
+
+        <div class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
+          <b><i class="fa-solid fa-lightbulb text-amber-600"></i> Gợi ý tránh ùn tắc theo lịch tiết học:</b>
+          Đỉnh ùn tắc rơi vào trước <b>Tiết 1 (06:45)</b> và <b>Tiết 7 (12:30)</b>; ngoài ra lúc <b>17:30</b> lượng xe ra đồng loạt rất đông. Nếu học khu nhà D sát giờ cao điểm, hãy ưu tiên <b>Nhà xe D4-D6 (700 xe)</b> hoặc <b>Nhà xe C7 (600 xe)</b>.
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // Dữ liệu 5 bãi xe HUST đúng theo sức chứa thực tế
+    let parkingLots = [
+      {
+        id: 'D35',
+        name: 'Nhà xe D3 - D5',
+        gate: 'Cổng Trần Đại Nghĩa (Khu trung tâm D)',
+        capacity: 1000,
+        occupied: 620,
+        walkMeters: { D9: 210, D3: 90, D4: 260, C7: 340, C1: 460 },
+        routes: {
+          D9: 'Đi qua sân nối D5-D9 khoảng 210m (~3 phút đi bộ).',
+          D3: 'Lối lên cầu thang nhà D3 và D5 nằm ngay cạnh cửa ra nhà xe (90m).',
+          D4: 'Đi dọc trục đường nội bộ sang cụm D4-D6 khoảng 260m.',
+          C7: 'Đi qua sân thư viện Tạ Quang Bửu sang tòa C7 khoảng 340m.',
+          C1: 'Đi thẳng qua thư viện hướng về quảng trường C1 khoảng 460m.'
+        }
+      },
+      {
+        id: 'D79',
+        name: 'Nhà xe D7 - D9',
+        gate: 'Cổng Trần Đại Nghĩa (Đối diện KTX)',
+        capacity: 800,
+        occupied: 460,
+        walkMeters: { D9: 110, D3: 220, D4: 240, C7: 450, C1: 580 },
+        routes: {
+          D9: 'Từ cửa ra nhà xe D7-9 đi thẳng hành lang nối vào sảnh chính D9 hoặc sang D7 (110m).',
+          D3: 'Đi dọc đường nội bộ giữa D7 và D5 khoảng 220m để sang nhà D3.',
+          D4: 'Băng qua sân D8 sang cụm D4-D6 khoảng 240m.',
+          C7: 'Đi dọc trục nhà D hướng về tòa C7 khoảng 450m.',
+          C1: 'Đi men bờ hồ Tiền về quảng trường C1 khoảng 580m.'
+        }
+      },
+      {
+        id: 'D46',
+        name: 'Nhà xe D4 - D6',
+        gate: 'Cổng Trần Đại Nghĩa (Ngõ 30)',
+        capacity: 700,
+        occupied: 340,
+        walkMeters: { D9: 240, D3: 280, D4: 80, C7: 490, C1: 640 },
+        routes: {
+          D9: 'Băng qua sân D6-D8 sang thẳng sảnh nhà D9 (240m, ~3.5 phút).',
+          D3: 'Đi qua sân D6 hướng về cụm D3-D5 (280m, ~4 phút).',
+          D4: 'Sảnh nhà D4 và D6 nằm ngay sát lối ra bãi xe (80m).',
+          C7: 'Đi xuyên trục nhà D hướng sang tòa C7 (490m).',
+          C1: 'Đi vòng qua khu D3-D5 hướng ra C1 (640m).'
+        }
+      },
+      {
+        id: 'C7',
+        name: 'Nhà xe C7',
+        gate: 'Cổng đường Đại Cồ Việt / Cổng C7',
+        capacity: 600,
+        occupied: 270,
+        walkMeters: { D9: 460, D3: 330, D4: 500, C7: 70, C1: 260 },
+        routes: {
+          D9: 'Đi dọc hành lang từ C7 qua thư viện sang nhà D9 (460m, ~6 phút).',
+          D3: 'Đi qua sân thư viện Tạ Quang Bửu tới nhà D3-D5 (330m, ~4.5 phút).',
+          D4: 'Đi qua khu D3-D5 sang cụm D4-D6 (500m).',
+          C7: 'Thang máy và cầu thang bộ tòa C7 nằm ngay tầng 1 phía trên bãi xe (70m).',
+          C1: 'Đi dọc quảng trường trước thư viện sang nhà C1 (260m).'
+        }
+      },
+      {
+        id: 'PARABOL',
+        name: 'Bãi xe Cổng Parabol',
+        gate: 'Cổng Parabol đường Giải Phóng',
+        capacity: 200,
+        occupied: 95,
+        walkMeters: { D9: 620, D3: 480, D4: 660, C7: 290, C1: 120 },
+        routes: {
+          D9: 'Đi dọc bờ hồ Tiền qua thư viện sang nhà D9 (620m).',
+          D3: 'Đi qua quảng trường C1-C2 sang nhà D3-D5 (480m).',
+          D4: 'Đi xuyên khu C sang cụm D4-D6 (660m).',
+          C7: 'Đi thẳng qua sân trước thư viện sang tòa C7 (290m).',
+          C1: 'Đi thẳng qua vườn hoa cổng Parabol vào sảnh C1-C2 (120m).'
+        }
+      }
+    ];
+
+    let forcedBackupLotId = null;
+    let isScanLocked = false;
+    let chartInstance = null;
+
+    // Phân loại trạng thái bãi xe (Task 2 & 11)
+    function getLotStatus(lot) {
+      const rate = Math.round((lot.occupied / lot.capacity) * 100);
+      const free = lot.capacity - lot.occupied;
+      if (rate >= 95 || free <= 5) {
+        return { code: 'FULL', label: 'ĐẦY', rate, free, color: 'red', parkMins: 6 };
+      }
+      if (rate >= 85 || free < 15) {
+        return { code: 'NEAR_FULL', label: 'SẮP ĐẦY', rate, free, color: 'orange', parkMins: 5 };
+      }
+      if (rate >= 70) {
+        return { code: 'BUSY', label: 'ĐÔNG', rate, free, color: 'amber', parkMins: 5 };
+      }
+      return { code: 'FREE', label: 'TRỐNG', rate, free, color: 'emerald', parkMins: 3 };
+    }
+
+    // Chuyển đổi kịch bản demo phục vụ phỏng vấn
+    function applyScenario(mode) {
+      forcedBackupLotId = null;
+      if (mode === 'normal') {
+        parkingLots.find(l => l.id === 'D35').occupied = 620;     // 62%
+        parkingLots.find(l => l.id === 'D79').occupied = 460;     // 58%
+        parkingLots.find(l => l.id === 'D46').occupied = 340;     // 49%
+        parkingLots.find(l => l.id === 'C7').occupied = 270;      // 45%
+        parkingLots.find(l => l.id === 'PARABOL').occupied = 95;  // 48%
+      } else if (mode === 'peak_warn') {
+        parkingLots.find(l => l.id === 'D79').occupied = 712;     // 89% (Sắp đầy!)
+        parkingLots.find(l => l.id === 'D35').occupied = 860;     // 86% (Sắp đầy!)
+        parkingLots.find(l => l.id === 'D46').occupied = 385;     // 55% (Trống)
+        parkingLots.find(l => l.id === 'C7').occupied = 310;      // 52% (Trống)
+        parkingLots.find(l => l.id === 'PARABOL').occupied = 176; // 88% (Sắp đầy!)
+      } else if (mode === 'peak_full') {
+        parkingLots.find(l => l.id === 'D79').occupied = 785;     // 98% (Đầy)
+        parkingLots.find(l => l.id === 'D35').occupied = 970;     // 97% (Đầy)
+        parkingLots.find(l => l.id === 'D46').occupied = 420;     // 60% (Trống)
+        parkingLots.find(l => l.id === 'C7').occupied = 350;      // 58% (Trống)
+        parkingLots.find(l => l.id === 'PARABOL').occupied = 194; // 97% (Đầy)
+      }
+      updateRecommendation();
+      renderParkingList();
+    }
+
+    function onSlotChange() {
+      const sel = document.getElementById('classSlotSelect').value;
+      const customInput = document.getElementById('customClassTime');
+      if (sel === 'custom') {
+        customInput.classList.remove('hidden');
+      } else {
+        customInput.classList.add('hidden');
+        customInput.value = sel;
+      }
+      updateRecommendation();
+    }
+
+    function getSelectedClassTime() {
+      const sel = document.getElementById('classSlotSelect').value;
+      return sel === 'custom' ? (document.getElementById('customClassTime').value || '06:45') : sel;
+    }
+
+    // Tự động chọn tiết học HUST sắp tới gần nhất với giờ hiện tại
+    function initNearestHustSlot() {
+      const slots = ['06:45', '08:25', '09:20', '10:15', '12:30', '13:20', '14:15', '15:10', '16:05'];
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      let chosen = slots[0];
+      for (const s of slots) {
+        const [h, m] = s.split(':').map(Number);
+        if (h * 60 + m >= nowMins - 10) {
+          chosen = s;
+          break;
+        }
+      }
+      document.getElementById('classSlotSelect').value = chosen;
+      document.getElementById('customClassTime').value = chosen;
+    }
+
+    // Thuật toán gợi ý bãi tối ưu & fallback
+    function updateRecommendation() {
+      const building = document.getElementById('buildingSelect').value;
+      document.getElementById('targetBuildingLabel').innerText = building;
+
+      const sortedByDist = [...parkingLots].sort((a, b) => a.walkMeters[building] - b.walkMeters[building]);
+      const nearestLot = sortedByDist[0];
+      const nearestStatus = getLotStatus(nearestLot);
+
+      let chosenLot = sortedByDist.find(l => getLotStatus(l).code !== 'FULL') || sortedByDist[0];
+      if (forcedBackupLotId) {
+        const manual = parkingLots.find(l => l.id === forcedBackupLotId);
+        if (manual) chosenLot = manual;
+      }
+
+      const status = getLotStatus(chosenLot);
+
+      // Cảnh báo sắp đầy (85-90%) ở bãi gần nhất
+      const alertBox = document.getElementById('nearFullAlert');
+      const backupLot = sortedByDist.find(l => l.id !== nearestLot.id && getLotStatus(l).code === 'FREE') || sortedByDist[1];
+
+      if ((nearestStatus.code === 'NEAR_FULL' || nearestStatus.code === 'FULL') && chosenLot.id !== backupLot.id) {
+        alertBox.classList.remove('hidden');
+        document.getElementById('nearFullText').innerText =
+          nearestStatus.code === 'FULL'
+            ? `${nearestLot.name} đã ĐẦY (${nearestStatus.rate}%). Đã tự động chuyển sang bãi gần nhất còn chỗ.`
+            : `${nearestLot.name} sắp đầy (${nearestStatus.rate}%, còn ${nearestStatus.free} chỗ). Gợi ý chuyển sang ${backupLot.name} (${backupLot.walkMeters[building]}m).`;
+        const btn = document.getElementById('switchBackupBtn');
+        if (nearestStatus.code === 'FULL') {
+          btn.classList.add('hidden');
+        } else {
+          btn.classList.remove('hidden');
+          btn.dataset.targetId = backupLot.id;
+        }
+      } else {
+        alertBox.classList.add('hidden');
+      }
+
+      // Cập nhật thông tin lên Card chính
+      document.getElementById('recLotName').innerText = chosenLot.name;
+      document.getElementById('recLotGate').innerHTML = `<i class="fa-solid fa-door-open text-gray-400"></i> Lối vào: ${chosenLot.gate}`;
+      document.getElementById('recLotCount').innerText = `${chosenLot.occupied} / ${chosenLot.capacity} xe (${status.rate}%)`;
+      document.getElementById('recBadge').innerText = `${status.label} • Còn ${status.free} chỗ`;
+
+      const bar = document.getElementById('recProgressBar');
+      bar.style.width = `${status.rate}%`;
+      bar.className = `h-2.5 rounded-full transition-all duration-300 bg-${status.color}-500`;
+
+      // Tính toán thời gian dự kiến đến lớp
+      const dist = chosenLot.walkMeters[building];
+      const walkMins = Math.max(1, Math.ceil(dist / 75));
+      const parkMins = status.parkMins;
+      const totalMins = walkMins + parkMins;
+
+      const now = new Date();
+      const arrivalDate = new Date(now.getTime() + totalMins * 60000);
+      const arrHH = String(arrivalDate.getHours()).padStart(2, '0');
+      const arrMM = String(arrivalDate.getMinutes()).padStart(2, '0');
+      document.getElementById('estimatedArrivalTime').innerText = `${arrHH}:${arrMM}`;
+      document.getElementById('timeBreakdownText').innerHTML =
+        `Gửi xe: <b>${parkMins} phút</b> + Đi bộ (${dist}m): <b>${walkMins} phút</b>`;
+
+      // So sánh với giờ bắt đầu tiết học HUST
+      const classTimeStr = getSelectedClassTime();
+      const [cH, cM] = classTimeStr.split(':').map(Number);
+      const classDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), cH, cM, 0);
+      const diffMins = Math.round((classDate - arrivalDate) / 60000);
+
+      const arrivalBox = document.getElementById('arrivalBox');
+      const statusBadge = document.getElementById('onTimeStatusBadge');
+      const msg = document.getElementById('reassuranceMsg');
+
+      if (diffMins >= 5) {
+        arrivalBox.className = 'bg-emerald-50 border border-emerald-200 rounded-xl p-3.5';
+        statusBadge.className = 'bg-emerald-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full';
+        statusBadge.innerText = `KỊP GIỜ (Sớm ${diffMins} phút)`;
+        msg.className = 'text-xs text-emerald-700 mt-1.5 font-medium';
+        msg.innerText = `Bạn hoàn toàn yên tâm di chuyển thẳng tới ${chosenLot.name}, vẫn dư ${diffMins} phút trước tiết ${classTimeStr}!`;
+      } else if (diffMins >= 0) {
+        arrivalBox.className = 'bg-amber-50 border border-amber-200 rounded-xl p-3.5';
+        statusBadge.className = 'bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full';
+        statusBadge.innerText = 'SÁT GIỜ VÀO LỚP';
+        msg.className = 'text-xs text-amber-800 mt-1.5 font-medium';
+        msg.innerText = `Khá sát tiết ${classTimeStr} (dư ${diffMins} phút). Hãy chuẩn bị sẵn mã QR để qua cổng nhanh nhất!`;
+      } else {
+        arrivalBox.className = 'bg-red-50 border border-red-200 rounded-xl p-3.5';
+        statusBadge.className = 'bg-red-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full';
+        statusBadge.innerText = `NGUY CƠ TRỄ ${Math.abs(diffMins)} PHÚT`;
+        msg.className = 'text-xs text-red-700 mt-1.5 font-medium';
+        msg.innerText = `Đã qua hoặc sát giờ vào tiết ${classTimeStr}. Đây là bãi giúp bạn tới lớp nhanh nhất hiện tại.`;
+      }
+
+      document.getElementById('walkingRouteText').innerText = chosenLot.routes[building];
+    }
+
+    function switchToBackupLot() {
+      const targetId = document.getElementById('switchBackupBtn').dataset.targetId;
+      if (targetId) {
+        forcedBackupLotId = targetId;
+        updateRecommendation();
+      }
+    }
+
+    // Render danh sách 5 bãi xe (Tab 2)
+    function renderParkingList() {
+      const building = document.getElementById('buildingSelect').value;
+      const container = document.getElementById('parkingListContainer');
+      container.innerHTML = '';
+
+      parkingLots.forEach(lot => {
+        const st = getLotStatus(lot);
+        const dist = lot.walkMeters[building];
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-xl p-3.5 shadow-sm border border-gray-100 hover:border-red-300 cursor-pointer transition';
+        card.onclick = () => {
+          forcedBackupLotId = lot.id;
+          switchTab('recommend');
+          updateRecommendation();
+        };
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-1.5">
+            <div>
+              <h3 class="font-bold text-gray-900 text-sm">${lot.name} <span class="text-xs font-normal text-gray-400">(${lot.capacity} xe)</span></h3>
+              <p class="text-[11px] text-gray-500">Cách nhà ${building}: <b>${dist}m</b> (~${Math.ceil(dist/75)} phút đi bộ)</p>
+            </div>
+            <span class="bg-${st.color}-100 text-${st.color}-800 text-xs font-extrabold px-2.5 py-1 rounded-full">
+              ${st.label} • ${st.free} chỗ
+            </span>
+          </div>
+          <div class="w-full bg-gray-100 rounded-full h-2 mb-1">
+            <div class="bg-${st.color}-500 h-2 rounded-full" style="width: ${st.rate}%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-gray-500">
+            <span>${lot.gate}</span>
+            <span>${lot.occupied}/${lot.capacity} xe (${st.rate}%)</span>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // Mô phỏng quét QR chống trùng lặp 5 giây
+    function simulateGateCheckIn() {
+      if (isScanLocked) return;
+      isScanLocked = true;
+
+      const btn = document.getElementById('scanQrBtn');
+      const badge = document.getElementById('ticketStatusBadge');
+      const feedback = document.getElementById('scanFeedbackMsg');
+      const lotName = document.getElementById('recLotName').innerText;
+
+      btn.disabled = true;
+      badge.className = 'bg-blue-100 text-blue-800 text-xs font-bold px-2.5 py-0.5 rounded-full';
+      badge.innerText = 'ĐÃ CHECK-IN THÀNH CÔNG';
+      feedback.className = 'text-xs text-emerald-700 font-semibold';
+      feedback.innerText = `✔ Đã mở barrier tại ${lotName}! Khóa quét lại trong 5 giây để chống trùng lặp.`;
+
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const li = document.createElement('li');
+      li.className = 'pt-2 flex justify-between items-center';
+      li.innerHTML = `<span><b class="text-gray-800">${lotName}</b> • Quét QR nhanh</span>
+                      <span class="text-emerald-700 font-semibold">Vừa check-in • ${timeStr} hôm nay</span>`;
+      document.getElementById('checkinHistoryList').prepend(li);
+
+      let countdown = 5;
+      btn.innerHTML = `<i class="fa-solid fa-lock"></i> Đã xác nhận (Mở lại sau ${countdown}s)`;
+      const timer = setInterval(() => {
+        countdown--;
+        if (countdown > 0) {
+          btn.innerHTML = `<i class="fa-solid fa-lock"></i> Đã xác nhận (Mở lại sau ${countdown}s)`;
+        } else {
+          clearInterval(timer);
+          isScanLocked = false;
+          btn.disabled = false;
+          btn.innerHTML = `<i class="fa-solid fa-expand"></i> Mô phỏng quét mã qua cổng bãi xe`;
+          badge.className = 'bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full';
+          badge.innerText = 'HỢP LỆ • SẴN SÀNG QUÉT';
+          document.getElementById('qrTokenText').innerText = `HUST-20235800-RIKON-${Math.floor(1000 + Math.random()*9000)}`;
+        }
+      }, 1000);
+    }
+
+    // Biểu đồ thống kê theo đúng các mốc tiết học HUST
+    function renderChart() {
+      const lot = document.getElementById('statsLotSelect').value;
+      const day = document.getElementById('statsDaySelect').value;
+
+      const datasetsMap = {
+        D35:     { weekday: [94, 78, 72, 65, 92, 80, 74, 68, 60, 88], saturday: [55, 48, 42, 38, 52, 44, 38, 30, 25, 40] },
+        D79:     { weekday: [92, 76, 70, 62, 90, 78, 70, 64, 58, 86], saturday: [50, 45, 40, 35, 48, 40, 35, 28, 22, 35] },
+        D46:     { weekday: [75, 62, 58, 52, 74, 64, 58, 50, 45, 72], saturday: [40, 35, 30, 26, 38, 32, 28, 22, 18, 28] },
+        C7:      { weekday: [72, 60, 55, 48, 70, 62, 56, 48, 42, 78], saturday: [38, 32, 28, 24, 36, 30, 25, 20, 16, 25] },
+        PARABOL: { weekday: [90, 74, 68, 60, 88, 75, 68, 60, 52, 85], saturday: [48, 40, 35, 30, 45, 38, 32, 25, 20, 30] }
+      };
+
+      const values = datasetsMap[lot][day];
+      const bgColors = values.map(v => v >= 85 ? '#dc2626' : (v >= 70 ? '#f59e0b' : '#10b981'));
+
+      const ctx = document.getElementById('crowdChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['06:45', '08:25', '09:20', '10:15', '12:30', '13:20', '14:15', '15:10', '16:05', '17:30 (Tan)'],
+          datasets: [{
+            label: 'Mức độ đông đúc (%)',
+            data: values,
+            backgroundColor: bgColors,
+            borderRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } }
+          },
+          plugins: {
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    function switchTab(tabName) {
+      ['recommend', 'status', 'qr', 'stats'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.add('hidden');
+        document.getElementById(`tab-${t}`).className = 'py-2.5 tab-inactive flex flex-col sm:flex-row items-center justify-center gap-1';
+      });
+      document.getElementById(`view-${tabName}`).classList.remove('hidden');
+      document.getElementById(`tab-${tabName}`).className = 'py-2.5 tab-active flex flex-col sm:flex-row items-center justify-center gap-1';
+      if (tabName === 'stats') renderChart();
+    }
+
+    function refreshData() {
+      const icon = document.getElementById('refreshIcon');
+      icon.classList.add('fa-spin');
+      setTimeout(() => {
+        icon.classList.remove('fa-spin');
+        const now = new Date();
+        document.getElementById('lastUpdatedText').innerText =
+          `Cập nhật: ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+        updateRecommendation();
+        renderParkingList();
+      }, 350);
+    }
+
+    // Khởi tạo mặc định
+    initNearestHustSlot();
+    updateRecommendation();
+    renderParkingList();
+  </script>
+</body>
+</html>
